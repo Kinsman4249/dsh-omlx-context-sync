@@ -11,7 +11,7 @@ Package name: `@Kinsman4249/dsh-omlx-context-sync` (upstream package `@nuoiosa/d
 - Template scaffolding added: `.github/workflows/release.yml` (bundles `.tar.gz` and `.zip` release assets), `lint-ascii.yml`, issue templates, PR template, `.gitattributes`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, and `SECURITY.md`.
 - Added `AGENTS.md` with fork identity, pinned upstream commit, update rules, boundaries, and the malware-review directive.
 - Pinning setup: the fork is pinned at upstream commit `be233b0`, package version `1.2.0`. See Pinning for cybersecurity.
-- Added the loaded-model gate (fork feature, unreleased): before an agent step whose selected oMLX model is not loaded on the server, DSH asks you to confirm; declining rejects the step so the resident model is not evicted. See Loaded-model gate below.
+- Added the loaded-model gate (fork feature, since v1.3.0): before an agent step whose selected oMLX model is not loaded on the server, DSH asks you to confirm; declining rejects the step so the resident model is not evicted. See Loaded-model gate below.
 - Fixed authenticated oMLX calls: the context-sync listing (`GET /v1/models`) and the load-gate status check (`GET /v1/models/status`) resolve the provider API key through DSH's credentials service (the `apiKeyEnv` credential ref) before falling back to the process environment, and send `Authorization: Bearer` when a key resolves. Build marker is `BUILD v9`.
 - Upstream context-sync behavior is unchanged; the gate is additive.
 - Release history and tags are in [CHANGELOG.md](CHANGELOG.md).
@@ -22,7 +22,7 @@ Upstream source: [nuoiosa/dsh-omlx-context-sync](https://github.com/nuoiosa/dsh-
 
 ## Pinning for cybersecurity
 
-This repo pins upstream fork [nuoiosa/dsh-omlx-context-sync](https://github.com/nuoiosa/dsh-omlx-context-sync) at commit `be233b0b22f4d803458d0158f9650fbd36d99367` (package version `1.2.0`) for cybersecurity reasons. The automated tooling chain checks downloaded upstream code to prevent upstream attacks, and the local repo keeps the reviewed upstream version fixed. Local changes on top of the pinned upstream are the normalization (package rename, English-only README, template scaffolding, AGENTS.md) plus the unreleased loaded-model gate feature and credential resolution for listing/status requests (BUILD v9; tests in `test/load-gate.test.mjs` and `test/credentials.test.mjs`); upstream context-sync behavior is unchanged.
+This repo pins upstream fork [nuoiosa/dsh-omlx-context-sync](https://github.com/nuoiosa/dsh-omlx-context-sync) at commit `be233b0b22f4d803458d0158f9650fbd36d99367` (package version `1.2.0`) for cybersecurity reasons. The automated tooling chain checks downloaded upstream code to prevent upstream attacks, and the local repo keeps the reviewed upstream version fixed. Local changes on top of the pinned upstream are the normalization (package rename, English-only README, template scaffolding, AGENTS.md) plus the loaded-model gate feature and credential resolution for listing/status requests (BUILD v9; tests in `test/load-gate.test.mjs` and `test/credentials.test.mjs`); upstream context-sync behavior is unchanged.
 
 ## DSH compatibility
 
@@ -69,7 +69,7 @@ Maintainer docs: [DEVELOPMENT.md](DEVELOPMENT.md).
 
 ## Loaded-model gate
 
-Fork feature (unreleased). oMLX loads a model on demand, and when memory is
+Fork feature (since v1.3.0). oMLX loads a model on demand, and when memory is
 short it evicts the resident model to make room. The gate checks, right before
 each agent step routed to the oMLX provider, whether the selected model is
 already loaded on the server (`GET {baseURL}{statusPath}`, a boolean `loaded`

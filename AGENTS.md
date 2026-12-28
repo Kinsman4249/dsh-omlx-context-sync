@@ -7,7 +7,7 @@ The local package name is `@Kinsman4249/dsh-omlx-context-sync`.
 Pinned upstream: main, `be233b0b22f4d803458d0158f9650fbd36d99367`, package
 version 1.2.0. Local changes: normalization (package rename to @Kinsman4249
 scope, English-only README, template scaffolding, AGENTS.md, LICENSE/author
-fields) plus the unreleased loaded-model gate feature and credential
+fields) plus the loaded-model gate feature and credential
 resolution for listing/status requests (index.js gate + credentials helper,
 test/load-gate.test.mjs + test/credentials.test.mjs, BUILD v9). Upstream
 context-sync behavior is unchanged.

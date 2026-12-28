@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-28
+
 ### Added
 
 - Added `AGENTS.md` with fork identity, pinned upstream commit and package version, verify/install commands with generic placeholders, update rules, boundaries, and the standing malware-review directive.
@@ -19,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   evicted. New config: `loadGate`, `statusPath`, `onCheckFailure`,
   `confirmTimeoutMs`. Pure gate helpers are unit-tested
   (`node --test test/*.test.mjs`).
+- Added the DSH 0.4.0-rc.1 desktop compatibility row and updated troubleshooting/build marker (BUILD v9).
 
 ### Changed
 
@@ -28,6 +31,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Reformatted the upstream release headings to Keep a Changelog form (`## [x.y.z] - date`) and normalized non-ASCII characters in the Markdown docs.
 - Upstream context-sync behavior is unchanged; the loaded-model gate is
   additive and off-switchable via `loadGate: false`.
+
+### Fixed
+
+- Resolved the oMLX API key through DSH's credentials service for /v1/models context sync and /v1/models/status load-gate calls, so authenticated oMLX servers no longer return 401.
 
 ## [1.2.0] - 2026-12-12
 
