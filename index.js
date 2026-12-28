@@ -398,7 +398,8 @@ export function apply(ctx, config) {
         signal: payload.signal,
       }
       if (Number.isInteger(cfg.confirmTimeoutMs) && cfg.confirmTimeoutMs > 0) {
-        request.timeoutMs = cfg.confirmTimeoutMs
+        // userQuestions rejects waits above the int32 max with BAD_TIMEOUT.
+        request.timeoutMs = Math.min(cfg.confirmTimeoutMs, 2147483647)
       }
       let answer
       try {
@@ -415,7 +416,12 @@ export function apply(ctx, config) {
           await debugWrite({ ...diag, stage: timedOut ? 'gate-timeout' : 'gate-aborted', residents: decision.residents })
           return { kind: 'reject' }
         }
-        errored = true
+        // DELEGATED_CALLER / CALLER_NOT_LIVE / NO_PROVIDER mean "cannot ask
+        // here" (subagent step, dead agent, profile without an answerer) -
+        // they are not server failures, so they must not arm the backoff
+        // window that would silently skip the gate on later root-agent steps.
+        const cantAsk = code === 'DELEGATED_CALLER' || code === 'CALLER_NOT_LIVE' || code === 'NO_PROVIDER'
+        errored = !cantAsk
         return gateFallback(
           'gate:ask',
           `load confirmation failed (${code ?? (error instanceof Error ? error.message : String(error))}) - load gate skipped`,

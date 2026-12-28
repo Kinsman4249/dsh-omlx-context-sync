@@ -80,6 +80,9 @@ per model, Bearer key from the provider's `apiKey` or `apiKeyEnv`).
   refused with 507); "Cancel" rejects the step and keeps the server as it is.
   Timeout, abort, or a skipped question all count as cancel - nothing loads
   without an explicit confirm.
+- A rejected step ends the turn as `blocked` with no reply and no failure row,
+  and the prompt is consumed rather than retried: after declining or a
+  timeout, resend the message to try again.
 - Matching covers model ids, `model_alias`, and `additional_aliases`.
 - The gate covers agent steps only. Maintenance calls outside steps (for
   example compaction) are not gated, and subagent steps cannot show the
@@ -110,7 +113,7 @@ The bundle row accepts these config fields:
 | `loadGate` | `true` | Gate agent steps on the selected model being loaded (fork) |
 | `statusPath` | `/models/status` | Loaded-state endpoint path appended to `baseURL` (fork) |
 | `onCheckFailure` | `proceed` | `proceed` (fail open) or `block` when loaded state cannot be determined (fork) |
-| `confirmTimeoutMs` | `0` | Confirmation wait in ms; `0` waits indefinitely, expiry counts as cancel (fork) |
+| `confirmTimeoutMs` | `0` | Confirmation wait in ms; `0` waits indefinitely, expiry counts as cancel; values above 2147483647 are clamped (fork) |
 | `debug` | `false` | Write per-check diagnostics to `/tmp/omlx-context-sync-debug.json` |
 
 The shipped default row (`cordis.patch.yml`):

@@ -38,6 +38,18 @@ comments for behavior. This file only records what the code cannot tell you.
   `ASK_TIMED_OUT` (confirmation window expired) are treated as cancel, so
   nothing loads without an explicit confirm. Subagent steps get
   `DELEGATED_CALLER` and fall through to the `onCheckFailure` policy.
+- The fork deliberately deviates from practices.md twice: `userQuestions` is
+  read with `ctx.get` at event time instead of a hard `inject` (a hard inject
+  would deactivate the whole plugin, context sync included, on profiles
+  without the service; the gate degrades via `onCheckFailure` instead), and
+  there is no `Config` schema export (constraint 1 forbids the schemastery
+  import; values stay tunable through the patch row plus `DEFAULTS`).
+- A rejected `agent/pre-step` consumes the claimed user prompt: the turn ends
+  `blocked` with no failure row and the prompt is not retried (the reject
+  path never returns claims to the inbox). Gate cancels therefore look
+  silent to the agent; the user must resend.
+- `userQuestions` rejects `timeoutMs` above the int32 max with `BAD_TIMEOUT`;
+  the gate clamps `confirmTimeoutMs` to 2147483647 before asking.
 - oMLX `GET /v1/models/status` reports a boolean `loaded` per model (an
   engine is present) and accepts `Authorization: Bearer` (main key or sub
   key) or `x-api-key`; it answers 503 before the engine pool initializes.
@@ -80,6 +92,7 @@ comments for behavior. This file only records what the code cannot tell you.
 | Load gate never asks | `loadGate: false`, the model is already loaded, or the `onCheckFailure` policy is silently proceeding - check the `gate-*` debug stages |
 | Gate skips with HTTP 401/403 | the `apiKeyEnv` variable is not set in the DSH host process environment |
 | Gate skips with HTTP 404 | the oMLX build predates `/v1/models/status`; point `statusPath` at a supported build or set `loadGate: false` |
+| Cancel seems to do nothing / the prompt vanished | DSH design: a rejected step ends the turn `blocked`, consumes the prompt, and shows no failure row - resend to retry |
 
 Warning texts themselves are actionable (they name the missing row/provider or
 list available rows)  -  read the session log first.
