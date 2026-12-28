@@ -7,12 +7,19 @@ comments for behavior. This file only records what the code cannot tell you.
 
 1. **Zero imports.** A linked local bundle resolves from the workspace
    realpath, which has no `node_modules` with `@deepseek-ai/*`. Everything
-   runs on injected services (`configEditor`, `llm`) and globals
-   (`fetch`, dynamic `import('node:fs')` for the debug file only). Adding a
-   package import will fail at load with `MODULE_NOT_FOUND`.
+   runs on injected services (`configEditor`, `llm`), optionally read services
+   (`userQuestions`, `credentials` through `ctx.get`), and globals (`fetch`,
+   dynamic `import('node:fs')` for the debug file only). Credential ref names
+   are validated with a local POSIX-identifier regex and passed as plain
+   strings to `credentials.resolve` (`brandString` is runtime identity), so no
+   `@deepseek-ai` import is needed. Adding a package import will fail at load
+   with `MODULE_NOT_FOUND`.
 2. **Code and bundle-config changes need an app restart.** The module loader
    caches module jobs by URL, and HMR does not hot-reload linked bundle code.
-   After editing `index.js` or `cordis.patch.yml`: restart DSH.
+   After editing `index.js` or `cordis.patch.yml`: restart DSH. Until the
+   restart the running host keeps the cached module, so old behavior (for
+   example, HTTP 401 from an authenticated oMLX server) persists even after
+   the fix is on disk.
 3. **No Config schema export.** Declaring `export const Config` would require
    importing schemastery (see rule 1). Config fields are applied defensively
    in code (`DEFAULTS` + spread).
@@ -53,6 +60,37 @@ comments for behavior. This file only records what the code cannot tell you.
 - oMLX `GET /v1/models/status` reports a boolean `loaded` per model (an
   engine is present) and accepts `Authorization: Bearer` (main key or sub
   key) or `x-api-key`; it answers 503 before the engine pool initializes.
+- DSH stores provider credentials in its credentials service. The optional
+  service is read with `ctx.get('credentials')` (not injected, so profiles
+  without it still load the plugin) and exposes `await credentials.resolve(ref)`
+  returning `{ value, source } | undefined`. A ref name is a POSIX shell
+  identifier (`/^[A-Za-z_][A-Za-z0-9_]*$/`); `brandString` is identity at
+  runtime, so a plain string ref is accepted. The host process environment may
+  not contain the provider key even when the credentials service does (live
+  2026-12-28: the desktop profile had `apiKeyEnv: OMLX_API_KEY` in
+  `~/.dsh/.credentials.yaml` while `OMLX_API_KEY` was absent from the host env).
+- API-key resolution order for both the listing and status requests: inline
+  `provider.apiKey` if non-empty; else, when `apiKeyEnv` is a valid ref name,
+  `credentials.resolve(apiKeyEnv)?.value`; else fall back to
+  `process.env[apiKeyEnv]`. A credentials-service error or empty value also
+  falls back to the env. When no key resolves, requests are sent without an
+  `Authorization` header (keeping open local servers working). The key is
+  never logged; diagnostics record only `auth: 'bearer' | 'none'`.
+
+## Live status (2026-12-28)
+
+- DSH 0.4.0-rc.1 desktop profile: the plugin row is installed and
+  fiber-active.
+- Before a restart the cached v8 module still called `GET /v1/models` and
+  `GET /v1/models/status` without a key and got HTTP 401 (`~/.omlx/logs/server.log`).
+- Direct HTTP checks with the credential value (matches ref `OMLX_API_KEY`)
+  returned HTTP 200 for both endpoints.
+- All five `omlx` profile `contextWindow` values matched the listing
+  `max_model_len` (0 mismatches); one listing id is not in the profile and is
+  never added.
+- Unit tests: `node --test test/*.test.mjs` -> 17/17 pass.
+- Pending: Host restart to load BUILD v9, and the interactive load-gate
+  confirmation UI control test.
 
 ## Pitfalls
 
@@ -61,12 +99,14 @@ comments for behavior. This file only records what the code cannot tell you.
   re-reads from disk.
 - **Derive config inside the `edit()` change callback**, never outside: the
   callback receives the freshly reconciled `current`.
+- **Build marker:** `BUILD` in `index.js` is `v9`. Bump it together with each
+  release and keep the AGENTS.md/README references in sync.
 
 ## Workflow
 
 1. Edit files here (the profile links this directory via
    `~/.dsh/profiles/<profile>/node_modules/@Kinsman4249/dsh-omlx-context-sync`).
-2. Restart DSH.
+2. Restart DSH (required: the running host caches the old module).
 3. Verify: `omlx-context-sync:` lines in the session log, or with
    `debug: true` the `/tmp/omlx-context-sync-debug.json` snapshot (`build`,
    `trigger`, `stage`, `diskModels`, `listings`, `changes`). `request/context`
@@ -90,7 +130,7 @@ comments for behavior. This file only records what the code cannot tell you.
 | Sync works but GUI shows old window | GUI reads per request; check the `request/context` log value |
 | HTTP 409 from oMLX right after a limit change | oMLX reloads the model when `max_model_len` changes; not a plugin failure |
 | Load gate never asks | `loadGate: false`, the model is already loaded, or the `onCheckFailure` policy is silently proceeding - check the `gate-*` debug stages |
-| Gate skips with HTTP 401/403 | the `apiKeyEnv` variable is not set in the DSH host process environment |
+| Listing or status fails with HTTP 401/403 | the API key did not resolve or was rejected: inline `apiKey` is empty, the `apiKeyEnv` credential ref has no value in DSH's credentials service, the host env does not set that variable, or the server rejected the key. Check the credential ref and `apiKeyEnv`; restart after code edits so the cached module is replaced. |
 | Gate skips with HTTP 404 | the oMLX build predates `/v1/models/status`; point `statusPath` at a supported build or set `loadGate: false` |
 | Cancel seems to do nothing / the prompt vanished | DSH design: a rejected step ends the turn `blocked`, consumes the prompt, and shows no failure row - resend to retry |
 

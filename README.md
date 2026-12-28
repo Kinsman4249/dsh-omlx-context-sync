@@ -12,6 +12,7 @@ Package name: `@Kinsman4249/dsh-omlx-context-sync` (upstream package `@nuoiosa/d
 - Added `AGENTS.md` with fork identity, pinned upstream commit, update rules, boundaries, and the malware-review directive.
 - Pinning setup: the fork is pinned at upstream commit `be233b0`, package version `1.2.0`. See Pinning for cybersecurity.
 - Added the loaded-model gate (fork feature, unreleased): before an agent step whose selected oMLX model is not loaded on the server, DSH asks you to confirm; declining rejects the step so the resident model is not evicted. See Loaded-model gate below.
+- Fixed authenticated oMLX calls: the context-sync listing (`GET /v1/models`) and the load-gate status check (`GET /v1/models/status`) resolve the provider API key through DSH's credentials service (the `apiKeyEnv` credential ref) before falling back to the process environment, and send `Authorization: Bearer` when a key resolves. Build marker is `BUILD v9`.
 - Upstream context-sync behavior is unchanged; the gate is additive.
 - Release history and tags are in [CHANGELOG.md](CHANGELOG.md).
 
@@ -21,15 +22,15 @@ Upstream source: [nuoiosa/dsh-omlx-context-sync](https://github.com/nuoiosa/dsh-
 
 ## Pinning for cybersecurity
 
-This repo pins upstream fork [nuoiosa/dsh-omlx-context-sync](https://github.com/nuoiosa/dsh-omlx-context-sync) at commit `be233b0b22f4d803458d0158f9650fbd36d99367` (package version `1.2.0`) for cybersecurity reasons. The automated tooling chain checks downloaded upstream code to prevent upstream attacks, and the local repo keeps the reviewed upstream version fixed. Local changes on top of the pinned upstream are the normalization (package rename, English-only README, template scaffolding, AGENTS.md) plus the unreleased loaded-model gate feature; upstream context-sync behavior is unchanged.
+This repo pins upstream fork [nuoiosa/dsh-omlx-context-sync](https://github.com/nuoiosa/dsh-omlx-context-sync) at commit `be233b0b22f4d803458d0158f9650fbd36d99367` (package version `1.2.0`) for cybersecurity reasons. The automated tooling chain checks downloaded upstream code to prevent upstream attacks, and the local repo keeps the reviewed upstream version fixed. Local changes on top of the pinned upstream are the normalization (package rename, English-only README, template scaffolding, AGENTS.md) plus the unreleased loaded-model gate feature and credential resolution for listing/status requests (BUILD v9; tests in `test/load-gate.test.mjs` and `test/credentials.test.mjs`); upstream context-sync behavior is unchanged.
 
 ## DSH compatibility
 
-Nothing has been personally tested on this fork yet, so no DSH version is claimed. The table below lists only versions regression-tested on the fork changes; it gains a row after each personal test:
+The table below lists only versions personally tested on the fork changes; it gains a row after each personal test:
 
 | DSH version | Release/branch to use | Verification notes |
 |---|---|---|
-| none yet | `main` | No personal testing yet; no compatibility claim |
+| 0.4.0-rc.1 (desktop profile) | `main` | Tested 2026-12-28. Plugin row fiber-active. Live `GET /v1/models` and `GET /v1/models/status` with the key stored under credential ref `OMLX_API_KEY` returned HTTP 200; the running host still received 401 from both endpoints before a restart because the module loader cached the old code. `node --test test/*.test.mjs`: 17/17 pass. Caveat: the interactive confirmation UI and the post-edit Host restart were not exercised in this test. |
 
 ## Install
 
@@ -72,7 +73,8 @@ Fork feature (unreleased). oMLX loads a model on demand, and when memory is
 short it evicts the resident model to make room. The gate checks, right before
 each agent step routed to the oMLX provider, whether the selected model is
 already loaded on the server (`GET {baseURL}{statusPath}`, a boolean `loaded`
-per model, Bearer key from the provider's `apiKey` or `apiKeyEnv`).
+per model, Bearer key resolved from the provider's inline `apiKey`, the DSH
+credentials service ref named by `apiKeyEnv`, or the process environment).
 
 - If the selected model is loaded, the step proceeds untouched.
 - If it is not loaded, DSH asks you: "Load and continue" sends the request and
@@ -91,10 +93,12 @@ per model, Bearer key from the provider's `apiKey` or `apiKeyEnv`).
   listed, missing services), `onCheckFailure: proceed` (default) lets the
   request through with a one-time warning; `block` rejects the step instead.
 
-The status key resolves from the provider's inline `apiKey` or the environment
-variable named by `apiKeyEnv` (for example `OMLX_API_KEY`); the key is never
-logged. `baseURL` is expected to include `/v1`, as the context sync requires.
-While the status endpoint keeps failing, the gate backs off for
+The listing and status keys resolve the same way: an inline provider `apiKey`
+wins, otherwise `apiKeyEnv` (for example `OMLX_API_KEY`) is resolved as a
+credential reference through DSH's credentials service (`ctx.get('credentials')`),
+then falls back to the process environment variable of that name. The key is
+never logged. `baseURL` is expected to include `/v1`, as the context sync
+requires. While the status endpoint keeps failing, the gate backs off for
 `errorBackoffMs` instead of stalling every step.
 
 ## Configuration
@@ -130,6 +134,16 @@ The shipped default row (`cordis.patch.yml`):
         onCheckFailure: proceed
         confirmTimeoutMs: 0
 ```
+
+## Troubleshooting
+
+| Symptom | Likely cause |
+| --- | --- |
+| HTTP 401/403 from oMLX on the listing or status request | The API key did not resolve or was rejected. The plugin uses an inline provider `apiKey` first, then resolves `apiKeyEnv` as a credential reference through DSH's credentials service (`ctx.get('credentials')`), then falls back to the DSH host process environment. Store the key in DSH credentials under that ref (or export the env var in the host process) and make sure `apiKeyEnv` names it. |
+| Code or bundle-config edits do not take effect (old `BUILD` marker, old 401 behavior) | Linked bundle code is cached by the module loader and HMR does not hot-reload it. Restart DSH after editing `index.js` or the bundle config. |
+| Load gate never asks | `loadGate: false`, the model is already loaded, or the `onCheckFailure` policy is silently proceeding - check the `gate-*` debug stages. |
+| Gate skips with HTTP 404 | The oMLX build predates `/v1/models/status`; point `statusPath` at a supported build or set `loadGate: false`. |
+| Cancel seems to do nothing / the prompt vanished | DSH design: a rejected step ends the turn `blocked`, consumes the prompt, and shows no failure row - resend to retry. |
 
 ## License
 

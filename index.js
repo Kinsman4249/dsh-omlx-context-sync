@@ -42,6 +42,12 @@
  *
  * v8: loaded-model gate (fork feature) - see the runLoadGate block. Upstream
  * context-sync behavior is unchanged.
+ *
+ * v9: credential resolution - the listing (GET /v1/models) and loaded-state
+ * (GET /v1/models/status) requests resolve the provider API key through DSH's
+ * optional credentials service (ctx.get('credentials').resolve(apiKeyEnv))
+ * before falling back to the process environment, so authenticated oMLX
+ * servers no longer answer 401. The key is never logged.
  */
 
 const DEFAULTS = {
@@ -72,10 +78,13 @@ const DEFAULTS = {
 }
 
 /** Build marker written into diagnostics; bump together with the release. */
-const BUILD = 'v8'
+const BUILD = 'v9'
 
 const DEBUG_FILE = '/tmp/omlx-context-sync-debug.json'
 
+// credentials is read optionally through ctx.get in the key resolver, not
+// injected: a profile without the service still loads this plugin and falls
+// back to the process environment.
 export const inject = ['configEditor', 'llm']
 
 async function writeDebug(payload) {
@@ -98,9 +107,15 @@ function log(ctx, level, message) {
   }
 }
 
-async function fetchListings(baseURL, timeoutMs, minContext, maxContext, warn) {
+/**
+ * Fetch the oMLX listing. `headers` is an optional request-header object (see
+ * buildAuthHeaders); without it the request stays unauthenticated, which keeps
+ * open local servers working. Exported for the unit tests.
+ */
+export async function fetchListings(baseURL, timeoutMs, minContext, maxContext, warn, headers) {
   const url = String(baseURL).replace(/\/+$/, '') + '/models'
-  const response = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) })
+  const requestHeaders = headers !== undefined && headers !== null && typeof headers === 'object' ? headers : {}
+  const response = await fetch(url, { headers: requestHeaders, signal: AbortSignal.timeout(timeoutMs) })
   if (!response.ok) throw new Error('listing request failed with HTTP ' + response.status)
   const body = await response.json()
   const rows = Array.isArray(body?.data) ? body.data : []
@@ -211,10 +226,29 @@ export const CANCEL_LABEL = 'Cancel'
 
 const GATE_QUESTION_ID = 'omlx-load-gate'
 
+/** POSIX shell identifier grammar for credential reference names. */
+const CREDENTIAL_REF_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/
+
+/** Whether a raw string can name a credential reference; invalid names are skipped. */
+export function isCredentialRefName(name) {
+  return typeof name === 'string' && CREDENTIAL_REF_PATTERN.test(name)
+}
+
 /**
- * Resolve the oMLX API key for status calls: an inline provider key wins,
+ * Build request headers for an API key. A missing or empty key yields no
+ * Authorization header, preserving the unauthenticated behavior for servers
+ * that accept open listings/status calls.
+ */
+export function buildAuthHeaders(apiKey) {
+  if (typeof apiKey !== 'string' || apiKey.length === 0) return {}
+  return { Authorization: 'Bearer ' + apiKey }
+}
+
+/**
+ * Resolve the oMLX API key synchronously: an inline provider key wins,
  * otherwise the environment variable named by apiKeyEnv. Never logged.
  * `env` is injectable for tests; it defaults to the real process environment.
+ * Kept as the pure fallback used by resolveApiKeyAsync.
  */
 export function resolveApiKey(provider, env) {
   if (provider === undefined || provider === null || typeof provider !== 'object') return undefined
@@ -226,6 +260,39 @@ export function resolveApiKey(provider, env) {
     if (typeof value === 'string' && value.length > 0) return value
   }
   return undefined
+}
+
+/**
+ * Resolve the oMLX API key for listing and status calls, consulting DSH's
+ * optional credentials service first. An inline provider key wins. Otherwise,
+ * when apiKeyEnv is a valid credential reference name (POSIX identifier), ask
+ * ctx.get('credentials') to resolve it. The service is read through ctx.get so
+ * profiles without it still load the plugin; when the service is absent, has
+ * no value, or throws, fall back to the process environment (or the injected
+ * `env` in tests). brandString is identity at runtime, so the plain ref name
+ * is passed. The key is never logged.
+ */
+export async function resolveApiKeyAsync(ctx, provider, env) {
+  if (provider === undefined || provider === null || typeof provider !== 'object') return undefined
+  if (typeof provider.apiKey === 'string' && provider.apiKey.length > 0) return provider.apiKey
+  const refName = provider.apiKeyEnv
+  if (isCredentialRefName(refName)) {
+    let credentials
+    try {
+      credentials = ctx?.get?.('credentials')
+    } catch {
+      credentials = undefined
+    }
+    if (credentials !== undefined && credentials !== null && typeof credentials.resolve === 'function') {
+      try {
+        const value = (await credentials.resolve(refName))?.value
+        if (typeof value === 'string' && value.length > 0) return value
+      } catch {
+        /* service failure: fall back to the environment below */
+      }
+    }
+  }
+  return resolveApiKey(provider, env)
 }
 
 /**
@@ -362,9 +429,9 @@ export function apply(ctx, config) {
         ? (cfg.statusPath.startsWith('/') ? cfg.statusPath : '/' + cfg.statusPath)
         : '/models/status'
       const url = String(baseURL).replace(/\/+$/, '') + statusPath
-      const headers = {}
-      const apiKey = resolveApiKey(provider)
-      if (apiKey !== undefined) headers.Authorization = 'Bearer ' + apiKey
+      const apiKey = await resolveApiKeyAsync(ctx, provider)
+      diag.auth = apiKey !== undefined ? 'bearer' : 'none'
+      const headers = buildAuthHeaders(apiKey)
       let body
       try {
         const response = await fetch(url, { headers, signal: AbortSignal.timeout(cfg.requestTimeoutMs) })
@@ -372,9 +439,10 @@ export function apply(ctx, config) {
         body = await response.json()
       } catch (error) {
         errored = true
+        const envName = typeof provider.apiKeyEnv === 'string' && provider.apiKeyEnv.length > 0 ? provider.apiKeyEnv : '(none)'
         return gateFallback(
           'gate:fetch',
-          `loaded-state check failed (${error instanceof Error ? error.message : String(error)}) - load gate skipped; check that the server serves ${url} and the API key resolves`,
+          `loaded-state check failed (${error instanceof Error ? error.message : String(error)}) - load gate skipped; check that the server serves ${url} and the API key resolves (provider inline apiKey, DSH credentials service ref for apiKeyEnv "${envName}", or process env "${envName}"); HTTP 401/403 means the key is missing or rejected`,
           diag,
         )
       }
@@ -476,7 +544,9 @@ export function apply(ctx, config) {
       const { row, provider, baseURL } = target
       diag.diskModels = provider.models.map((model) => ({ id: model?.id, contextWindow: model?.contextWindow }))
       diag.baseURL = baseURL
-      const listings = await fetchListings(baseURL, cfg.requestTimeoutMs, cfg.minContextWindow, cfg.maxContextWindow, warnOnce)
+      const apiKey = await resolveApiKeyAsync(ctx, provider)
+      diag.auth = apiKey !== undefined ? 'bearer' : 'none'
+      const listings = await fetchListings(baseURL, cfg.requestTimeoutMs, cfg.minContextWindow, cfg.maxContextWindow, warnOnce, buildAuthHeaders(apiKey))
       diag.listings = Object.fromEntries(listings)
       const changes = computeChanges(provider.models, listings)
       diag.changes = changes
