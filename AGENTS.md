@@ -5,12 +5,15 @@ the Kinsman4249 fork, `upstream` is nuoiosa/dsh-omlx-context-sync.
 The local package name is `@Kinsman4249/dsh-omlx-context-sync`.
 
 Pinned upstream: main, `be233b0b22f4d803458d0158f9650fbd36d99367`, package
-version 1.2.0. Local changes: normalization only - package rename to
-@Kinsman4249 scope, English-only README, template scaffolding, AGENTS.md,
-LICENSE/author fields. Upstream behavior is unchanged.
+version 1.2.0. Local changes: normalization (package rename to @Kinsman4249
+scope, English-only README, template scaffolding, AGENTS.md, LICENSE/author
+fields) plus the unreleased loaded-model gate feature (index.js gate +
+test/load-gate.test.mjs, BUILD v8). Upstream context-sync behavior is
+unchanged.
 
 Commands:
   node --check index.js
+  node --test test/*.test.mjs
 
 Install into DSH:
   dsh plugin --profile <profile> add <path-to-repo>

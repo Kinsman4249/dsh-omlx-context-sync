@@ -36,6 +36,10 @@
     "README.md",
     "LICENSE"
   ],
+  "scripts": {
+    "check": "node --check index.js",
+    "test": "node --test test/*.test.mjs"
+  },
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"

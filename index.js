@@ -29,6 +29,19 @@
  * depends on DSH error wording (any edit() failure retries once); skip and
  * backoff windows are config (skipWindowMs / errorBackoffMs). Behavior is
  * otherwise unchanged.
+ *
+ * Fork (Kinsman4249): adds the loaded-model gate on top of upstream v1.2.0.
+ * Before an agent step whose selected model routes to the oMLX provider, the
+ * gate reads GET {baseURL}{statusPath} (oMLX reports a boolean `loaded` per
+ * model) and, when the selected model is not loaded, asks the user through
+ * ctx.userQuestions whether to load it anyway - loading may evict the
+ * resident model when memory is short. Confirm proceeds with the step;
+ * decline, abort, timeout, or an unanswered question rejects it. Whenever
+ * loaded state cannot be determined, onCheckFailure decides ('proceed' by
+ * default, fail open like the upstream sync).
+ *
+ * v8: loaded-model gate (fork feature) - see the runLoadGate block. Upstream
+ * context-sync behavior is unchanged.
  */
 
 const DEFAULTS = {
@@ -48,10 +61,18 @@ const DEFAULTS = {
   skipWindowMs: 2000,
   /** Longer backoff window after a failed check. */
   errorBackoffMs: 5000,
+  /** Fork: gate agent steps on the selected model being loaded on oMLX. */
+  loadGate: true,
+  /** Fork: loaded-state endpoint path appended to baseURL (ends in /v1). */
+  statusPath: '/models/status',
+  /** Fork: 'proceed' (fail open) or 'block' when loaded state is unknown. */
+  onCheckFailure: 'proceed',
+  /** Fork: confirmation wait in ms; 0 waits indefinitely, expiry = cancel. */
+  confirmTimeoutMs: 0,
 }
 
 /** Build marker written into diagnostics; bump together with the release. */
-const BUILD = 'v7'
+const BUILD = 'v8'
 
 const DEBUG_FILE = '/tmp/omlx-context-sync-debug.json'
 
@@ -180,6 +201,100 @@ async function applyWindowChanges(editor, row, cfg, listings) {
   }
 }
 
+// --- Fork: loaded-model gate pure helpers --------------------------------
+// Exported for the unit tests in test/load-gate.test.mjs; the DSH loader only
+// consumes `inject` and `apply`, so the extra exports are inert at runtime.
+
+/** Confirmation option labels; the answer check keys off CONFIRM_LABEL. */
+export const CONFIRM_LABEL = 'Load and continue'
+export const CANCEL_LABEL = 'Cancel'
+
+const GATE_QUESTION_ID = 'omlx-load-gate'
+
+/**
+ * Resolve the oMLX API key for status calls: an inline provider key wins,
+ * otherwise the environment variable named by apiKeyEnv. Never logged.
+ * `env` is injectable for tests; it defaults to the real process environment.
+ */
+export function resolveApiKey(provider, env) {
+  if (provider === undefined || provider === null || typeof provider !== 'object') return undefined
+  if (typeof provider.apiKey === 'string' && provider.apiKey.length > 0) return provider.apiKey
+  const envName = provider.apiKeyEnv
+  if (typeof envName === 'string' && envName.length > 0) {
+    const source = env === undefined ? process.env : env
+    const value = source === undefined || source === null ? undefined : source[envName]
+    if (typeof value === 'string' && value.length > 0) return value
+  }
+  return undefined
+}
+
+/**
+ * Pure parse of a GET /v1/models/status body. oMLX reports each model with a
+ * boolean `loaded` field (an engine is present) plus optional `model_alias`
+ * and `additional_aliases`. Returns name -> { id, loaded } covering ids and
+ * aliases, plus the loaded canonical ids. Malformed rows are skipped.
+ */
+export function parseLoadState(body) {
+  const entries = new Map()
+  const loadedIds = []
+  const rows = Array.isArray(body?.models) ? body.models : []
+  for (const row of rows) {
+    if (!row || typeof row !== 'object' || typeof row.id !== 'string' || row.id.length === 0) continue
+    const loaded = row.loaded === true
+    const names = new Set([row.id])
+    if (typeof row.model_alias === 'string' && row.model_alias.length > 0) names.add(row.model_alias)
+    if (Array.isArray(row.additional_aliases)) {
+      for (const alias of row.additional_aliases) {
+        if (typeof alias === 'string' && alias.length > 0) names.add(alias)
+      }
+    }
+    for (const name of names) {
+      if (!entries.has(name)) entries.set(name, { id: row.id, loaded })
+    }
+    if (loaded) loadedIds.push(row.id)
+  }
+  return { entries, loadedIds }
+}
+
+/**
+ * Pure decision for one step: 'proceed' when the selection is not a usable
+ * model id or the model is loaded, { kind: 'gate', residents } when it must
+ * load first, 'unknown' when the server does not list the model at all.
+ */
+export function decideGate(selectedModel, state) {
+  if (typeof selectedModel !== 'string' || selectedModel.length === 0) return 'proceed'
+  const entry = state.entries.get(selectedModel)
+  if (entry === undefined) return 'unknown'
+  if (entry.loaded === true) return 'proceed'
+  const residents = state.loadedIds.filter((id) => id !== entry.id)
+  return { kind: 'gate', residents }
+}
+
+/** Pure builder for the confirmation question shown when a model must load. */
+export function buildGateQuestion(selectedModel, residents) {
+  const detail = Array.isArray(residents) && residents.length > 0
+    ? `Resident: ${residents.join(', ')}. Loading ${selectedModel} may evict them from memory, or be refused with 507 if memory is short. Cancel keeps them loaded.`
+    : `Loading ${selectedModel} may evict another model from memory, or be refused with 507 if memory is short. Cancel keeps the server as it is.`
+  return {
+    id: GATE_QUESTION_ID,
+    header: 'oMLX model load',
+    question: `Model "${selectedModel}" is not loaded on oMLX. Load it and continue?`,
+    detail,
+    options: [
+      { label: CONFIRM_LABEL, description: 'Send the request; oMLX loads the model now.' },
+      { label: CANCEL_LABEL, description: 'Stop this step; nothing is loaded or evicted.' },
+    ],
+  }
+}
+
+/** Pure answer check: only an explicit confirm-label selection proceeds. */
+export function isConfirmAnswer(answer) {
+  const items = Array.isArray(answer?.answers) ? answer.answers : []
+  const item = items.find((candidate) => candidate && typeof candidate === 'object' && candidate.id === GATE_QUESTION_ID)
+  const selected = Array.isArray(item?.selected) ? item.selected : []
+  return selected.includes(CONFIRM_LABEL)
+}
+
 export function apply(ctx, config) {
   const cfg = { ...DEFAULTS, ...(config && typeof config === 'object' ? config : {}) }
   /** Concurrent triggers share one in-flight check. */
@@ -201,6 +316,127 @@ export function apply(ctx, config) {
   void debugWrite({ stage: 'apply', cfg, build: BUILD })
 
   const shouldSkip = () => Date.now() - lastDone < (lastErrored ? cfg.errorBackoffMs : cfg.skipWindowMs)
+
+  // --- Fork: loaded-model gate -------------------------------------------
+  // Freshness/backoff for the gate is tracked separately from the context
+  // sync: the sync may skip within its window, but the gate decides every
+  // step so a model switch never rides a stale skip window.
+
+  let gateLastDone = 0
+  let gateLastErrored = false
+
+  /** One-time warning + onCheckFailure policy; returns the reject or undefined. */
+  const gateFallback = (warnKey, message, diag) => {
+    warnOnce(warnKey, message)
+    void debugWrite({ ...diag, stage: 'gate-fallback', policy: cfg.onCheckFailure })
+    return cfg.onCheckFailure === 'block' ? { kind: 'reject' } : undefined
+  }
+
+  const runLoadGate = async (payload) => {
+    const selectedModel = payload?.modelSelection?.model
+    if (typeof selectedModel !== 'string' || selectedModel.length === 0) return undefined
+    // While the status endpoint keeps failing, back off instead of adding a
+    // timeout stall to every step.
+    if (gateLastErrored && Date.now() - gateLastDone < cfg.errorBackoffMs) return undefined
+    const diag = { stage: 'gate', build: BUILD, selected: selectedModel }
+    let errored = false
+    try {
+      const editor = ctx.get('configEditor')
+      if (editor === undefined) {
+        return gateFallback('gate:no-editor', 'configEditor service unavailable - load gate skipped', diag)
+      }
+      const target = resolveTarget(editor, cfg)
+      if (target.reason !== null) {
+        return gateFallback(
+          `gate:${target.reason}`,
+          `load gate cannot resolve the oMLX provider (${target.reason}) - see the context-sync warnings for detail`,
+          diag,
+        )
+      }
+      const uq = ctx.get('userQuestions')
+      if (uq === undefined) {
+        return gateFallback('gate:no-uq', 'userQuestions service unavailable - cannot ask for load confirmation, load gate skipped', diag)
+      }
+      const { provider, baseURL } = target
+      const statusPath = typeof cfg.statusPath === 'string' && cfg.statusPath.length > 0
+        ? (cfg.statusPath.startsWith('/') ? cfg.statusPath : '/' + cfg.statusPath)
+        : '/models/status'
+      const url = String(baseURL).replace(/\/+$/, '') + statusPath
+      const headers = {}
+      const apiKey = resolveApiKey(provider)
+      if (apiKey !== undefined) headers.Authorization = 'Bearer ' + apiKey
+      let body
+      try {
+        const response = await fetch(url, { headers, signal: AbortSignal.timeout(cfg.requestTimeoutMs) })
+        if (!response.ok) throw new Error('status request failed with HTTP ' + response.status)
+        body = await response.json()
+      } catch (error) {
+        errored = true
+        return gateFallback(
+          'gate:fetch',
+          `loaded-state check failed (${error instanceof Error ? error.message : String(error)}) - load gate skipped; check that the server serves ${url} and the API key resolves`,
+          diag,
+        )
+      }
+      const state = parseLoadState(body)
+      const decision = decideGate(selectedModel, state)
+      if (decision === 'proceed') {
+        await debugWrite({ ...diag, stage: 'gate-proceed' })
+        return undefined
+      }
+      if (decision === 'unknown') {
+        return gateFallback(
+          `gate:unknown:${selectedModel}`,
+          `oMLX does not list model "${selectedModel}" - load gate skipped; the request surfaces the server's own error`,
+          { ...diag, loadedIds: state.loadedIds },
+        )
+      }
+      // decision.kind === 'gate': the selected model must load first.
+      const request = {
+        questions: [buildGateQuestion(selectedModel, decision.residents)],
+        agent: payload.agent,
+        signal: payload.signal,
+      }
+      if (Number.isInteger(cfg.confirmTimeoutMs) && cfg.confirmTimeoutMs > 0) {
+        request.timeoutMs = cfg.confirmTimeoutMs
+      }
+      let answer
+      try {
+        answer = await uq.ask(request)
+      } catch (error) {
+        const code = error !== null && typeof error === 'object' ? error.code : undefined
+        if (code === 'ASK_ABORTED') {
+          // The user stopped the wait (stop button or disconnect): the step
+          // must not proceed - that is the cancel path, not a failure.
+          log(ctx, 'info', `load gate: confirmation aborted for "${selectedModel}" - step rejected`)
+          await debugWrite({ ...diag, stage: 'gate-aborted', residents: decision.residents })
+          return { kind: 'reject' }
+        }
+        errored = true
+        return gateFallback(
+          'gate:ask',
+          `load confirmation failed (${code ?? (error instanceof Error ? error.message : String(error))}) - load gate skipped`,
+          { ...diag, residents: decision.residents },
+        )
+      }
+      if (isConfirmAnswer(answer)) {
+        log(ctx, 'info', `load gate: user confirmed loading "${selectedModel}"`)
+        await debugWrite({ ...diag, stage: 'gate-confirm', residents: decision.residents })
+        return undefined
+      }
+      log(ctx, 'info', `load gate: user declined to load "${selectedModel}" (resident: ${decision.residents.join(', ') || 'none'}) - step rejected`)
+      await debugWrite({ ...diag, stage: 'gate-decline', residents: decision.residents })
+      return { kind: 'reject' }
+    } catch (error) {
+      // Containment: an unexpected gate error never breaks the step under the
+      // default 'proceed' policy.
+      errored = true
+      return gateFallback('gate:error', `load gate error (${error instanceof Error ? error.message : String(error)}) - load gate skipped`, diag)
+    } finally {
+      gateLastDone = Date.now()
+      gateLastErrored = errored
+    }
+  }
 
   const runSync = async (trigger) => {
     checks += 1
@@ -267,13 +503,20 @@ export function apply(ctx, config) {
   // Same-request fix: agent steps check before their call is prepared, so the
   // step following an oMLX change already resolves the corrected window.
   // The check never breaks the step: errors are contained inside runSync.
+  // Fork: the load gate runs after the sync and may reject the step when the
+  // selected model is not loaded and the user declines (or never answers).
   ctx.on('agent/pre-step', async (payload, next) => {
-    if (payload?.modelSelection?.provider === cfg.providerId && !shouldSkip()) {
+    const isOmlx = payload?.modelSelection?.provider === cfg.providerId
+    if (isOmlx && !shouldSkip()) {
       try {
         await syncOnce('pre-step')
       } catch {
         /* never break the step because of a sync problem */
       }
+    }
+    if (isOmlx && cfg.loadGate === true) {
+      const decision = await runLoadGate(payload)
+      if (decision !== undefined) return decision
     }
     return next()
   })

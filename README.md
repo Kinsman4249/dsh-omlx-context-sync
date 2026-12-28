@@ -11,7 +11,8 @@ Package name: `@Kinsman4249/dsh-omlx-context-sync` (upstream package `@nuoiosa/d
 - Template scaffolding added: `.github/workflows/release.yml` (bundles `.tar.gz` and `.zip` release assets), `lint-ascii.yml`, issue templates, PR template, `.gitattributes`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, and `SECURITY.md`.
 - Added `AGENTS.md` with fork identity, pinned upstream commit, update rules, boundaries, and the malware-review directive.
 - Pinning setup: the fork is pinned at upstream commit `be233b0`, package version `1.2.0`. See Pinning for cybersecurity.
-- Upstream behavior is unchanged so far: this fork adds normalization only, no local behavior changes. A future fork feature (a loaded-model warning for oMLX requests) is planned but not implemented; nothing here claims it.
+- Added the loaded-model gate (fork feature, unreleased): before an agent step whose selected oMLX model is not loaded on the server, DSH asks you to confirm; declining rejects the step so the resident model is not evicted. See Loaded-model gate below.
+- Upstream context-sync behavior is unchanged; the gate is additive.
 - Release history and tags are in [CHANGELOG.md](CHANGELOG.md).
 
 ## Upstream
@@ -20,7 +21,7 @@ Upstream source: [nuoiosa/dsh-omlx-context-sync](https://github.com/nuoiosa/dsh-
 
 ## Pinning for cybersecurity
 
-This repo pins upstream fork [nuoiosa/dsh-omlx-context-sync](https://github.com/nuoiosa/dsh-omlx-context-sync) at commit `be233b0b22f4d803458d0158f9650fbd36d99367` (package version `1.2.0`) for cybersecurity reasons. The automated tooling chain checks downloaded upstream code to prevent upstream attacks, and the local repo keeps the reviewed upstream version fixed. Local changes on top of the pinned upstream are normalization only (package rename, English-only README, template scaffolding, AGENTS.md); upstream code and behavior are unchanged.
+This repo pins upstream fork [nuoiosa/dsh-omlx-context-sync](https://github.com/nuoiosa/dsh-omlx-context-sync) at commit `be233b0b22f4d803458d0158f9650fbd36d99367` (package version `1.2.0`) for cybersecurity reasons. The automated tooling chain checks downloaded upstream code to prevent upstream attacks, and the local repo keeps the reviewed upstream version fixed. Local changes on top of the pinned upstream are the normalization (package rename, English-only README, template scaffolding, AGENTS.md) plus the unreleased loaded-model gate feature; upstream context-sync behavior is unchanged.
 
 ## DSH compatibility
 
@@ -65,6 +66,34 @@ Installs with default settings (`providerId: omlx`, `entryId: llm-pi-ai`); to us
 
 Maintainer docs: [DEVELOPMENT.md](DEVELOPMENT.md).
 
+## Loaded-model gate
+
+Fork feature (unreleased). oMLX loads a model on demand, and when memory is
+short it evicts the resident model to make room. The gate checks, right before
+each agent step routed to the oMLX provider, whether the selected model is
+already loaded on the server (`GET {baseURL}{statusPath}`, a boolean `loaded`
+per model, Bearer key from the provider's `apiKey` or `apiKeyEnv`).
+
+- If the selected model is loaded, the step proceeds untouched.
+- If it is not loaded, DSH asks you: "Load and continue" sends the request and
+  lets oMLX load it (the resident model may be evicted, or the load may be
+  refused with 507); "Cancel" rejects the step and keeps the server as it is.
+  Timeout, abort, or a skipped question all count as cancel - nothing loads
+  without an explicit confirm.
+- Matching covers model ids, `model_alias`, and `additional_aliases`.
+- The gate covers agent steps only. Maintenance calls outside steps (for
+  example compaction) are not gated, and subagent steps cannot show the
+  question (they follow the `onCheckFailure` policy).
+- When loaded state cannot be determined (server down, HTTP error, model not
+  listed, missing services), `onCheckFailure: proceed` (default) lets the
+  request through with a one-time warning; `block` rejects the step instead.
+
+The status key resolves from the provider's inline `apiKey` or the environment
+variable named by `apiKeyEnv` (for example `OMLX_API_KEY`); the key is never
+logged. `baseURL` is expected to include `/v1`, as the context sync requires.
+While the status endpoint keeps failing, the gate backs off for
+`errorBackoffMs` instead of stalling every step.
+
 ## Configuration
 
 The bundle row accepts these config fields:
@@ -78,6 +107,10 @@ The bundle row accepts these config fields:
 | `maxContextWindow` | `8000000` | Reported `max_model_len` above this is ignored |
 | `skipWindowMs` | `2000` | Skip a re-check within this many ms after a successful check |
 | `errorBackoffMs` | `5000` | Longer backoff window after a failed check |
+| `loadGate` | `true` | Gate agent steps on the selected model being loaded (fork) |
+| `statusPath` | `/models/status` | Loaded-state endpoint path appended to `baseURL` (fork) |
+| `onCheckFailure` | `proceed` | `proceed` (fail open) or `block` when loaded state cannot be determined (fork) |
+| `confirmTimeoutMs` | `0` | Confirmation wait in ms; `0` waits indefinitely, expiry counts as cancel (fork) |
 | `debug` | `false` | Write per-check diagnostics to `/tmp/omlx-context-sync-debug.json` |
 
 The shipped default row (`cordis.patch.yml`):
@@ -89,6 +122,10 @@ The shipped default row (`cordis.patch.yml`):
       config:
         providerId: omlx
         entryId: llm-pi-ai
+        loadGate: true
+        statusPath: /models/status
+        onCheckFailure: proceed
+        confirmTimeoutMs: 0
 ```
 
 ## License

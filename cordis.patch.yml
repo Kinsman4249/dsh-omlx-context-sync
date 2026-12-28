@@ -1,6 +1,7 @@
 # dsh-omlx-context-sync bundle patch: one host row. Keeps the contextWindow
 # of configured oMLX provider models aligned with the local oMLX server
-# listing, checked right before each request. Config fields default to
+# listing, checked right before each request, and gates agent steps on the
+# selected model being loaded (loaded-model gate). Config fields default to
 # providerId: omlx and entryId: llm-pi-ai; override them here to use other keys.
 - insert:
     - id: omlx-context-sync
@@ -8,3 +9,7 @@
       config:
         providerId: omlx
         entryId: llm-pi-ai
+        loadGate: true
+        statusPath: /models/status
+        onCheckFailure: proceed
+        confirmTimeoutMs: 0

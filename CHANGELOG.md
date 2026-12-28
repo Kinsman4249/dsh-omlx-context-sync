@@ -12,6 +12,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Added `AGENTS.md` with fork identity, pinned upstream commit and package version, verify/install commands with generic placeholders, update rules, boundaries, and the standing malware-review directive.
 - Added template scaffolding: `.github/workflows/release.yml` (bundles `.tar.gz` and `.zip` release assets), `lint-ascii.yml`, issue templates, PR template, `.gitattributes`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, and `SECURITY.md`.
 - Added the gitignored `handoff.md` session-note stub entry to `.gitignore`.
+- Added the loaded-model gate (fork feature): agent steps routed to the oMLX
+  provider check `GET {baseURL}{statusPath}` first; when the selected model is
+  not loaded, `ctx.userQuestions` asks for confirmation and declining,
+  aborting, or timing out rejects the step so the resident model is not
+  evicted. New config: `loadGate`, `statusPath`, `onCheckFailure`,
+  `confirmTimeoutMs`. Pure gate helpers are unit-tested
+  (`node --test test/*.test.mjs`).
 
 ### Changed
 
@@ -19,7 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Rewrote README.md English-only: dropped the Russian mirror section, and added Changes in this fork, Upstream attribution, Pinning for cybersecurity, a DSH compatibility table (no personal testing yet), generic install directions, and the upstream configuration table.
 - Set the LICENSE copyright line to Ethan Antonio (Kinsman4249) and package.json author to Kinsman4249, keeping MIT and upstream attribution.
 - Reformatted the upstream release headings to Keep a Changelog form (`## [x.y.z] - date`) and normalized non-ASCII characters in the Markdown docs.
-- Upstream behavior is unchanged: normalization only, no local feature changes.
+- Upstream context-sync behavior is unchanged; the loaded-model gate is
+  additive and off-switchable via `loadGate: false`.
 
 ## [1.2.0] - 2026-12-12
 

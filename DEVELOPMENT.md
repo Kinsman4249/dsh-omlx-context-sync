@@ -29,6 +29,17 @@ comments for behavior. This file only records what the code cannot tell you.
   only afterwards  -  which is why syncing in pre-step fixes the *same* request.
 - Hook delivery: `{ global: true }` bypasses context filters in Cordis event
   dispatch; without it the `llm/stream` listener could be excluded.
+- `agent/pre-step` returns `PreStepDecision`: `{ kind: 'enter', messages }` or
+  `{ kind: 'reject' }`. The load gate returns `reject` (without calling
+  `next()`) to cancel a step when the user declines the load confirmation.
+- `ctx.userQuestions` is an optional service. `ask({ questions, agent,
+  signal })` without `wait`/`timeoutMs` is a settled blocking question (the
+  approval-style wait); `ASK_ABORTED` means the user stopped the wait, which
+  the gate treats as cancel. Subagent steps get `DELEGATED_CALLER` and fall
+  through to the `onCheckFailure` policy.
+- oMLX `GET /v1/models/status` reports a boolean `loaded` per model (an
+  engine is present) and accepts `Authorization: Bearer` (main key or sub
+  key) or `x-api-key`; it answers 503 before the engine pool initializes.
 
 ## Pitfalls
 
@@ -50,6 +61,12 @@ comments for behavior. This file only records what the code cannot tell you.
 4. Control test: set a wrong `contextWindow` in the profile patch file, send
    a message to the oMLX model, confirm the file is corrected and the request
    resolves the corrected value.
+5. Load-gate control test: switch the session model to one oMLX reports as
+   not loaded, send a message, and confirm the question appears; answer
+   Cancel and confirm the step is rejected with no request reaching oMLX;
+   answer Load and continue and confirm the request proceeds. With
+   `debug: true`, the debug file records `gate-proceed`, `gate-confirm`,
+   `gate-decline`, `gate-aborted`, and `gate-fallback` stages.
 
 ## Troubleshooting
 
@@ -59,6 +76,9 @@ comments for behavior. This file only records what the code cannot tell you.
 | `stage: edited` but value reverts | Another writer (GUI/user) overwrote; check who edited |
 | Sync works but GUI shows old window | GUI reads per request; check the `request/context` log value |
 | HTTP 409 from oMLX right after a limit change | oMLX reloads the model when `max_model_len` changes; not a plugin failure |
+| Load gate never asks | `loadGate: false`, the model is already loaded, or the `onCheckFailure` policy is silently proceeding - check the `gate-*` debug stages |
+| Gate skips with HTTP 401/403 | the `apiKeyEnv` variable is not set in the DSH host process environment |
+| Gate skips with HTTP 404 | the oMLX build predates `/v1/models/status`; point `statusPath` at a supported build or set `loadGate: false` |
 
 Warning texts themselves are actionable (they name the missing row/provider or
 list available rows)  -  read the session log first.
