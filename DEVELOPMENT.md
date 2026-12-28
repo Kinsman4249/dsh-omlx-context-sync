@@ -34,9 +34,10 @@ comments for behavior. This file only records what the code cannot tell you.
   `next()`) to cancel a step when the user declines the load confirmation.
 - `ctx.userQuestions` is an optional service. `ask({ questions, agent,
   signal })` without `wait`/`timeoutMs` is a settled blocking question (the
-  approval-style wait); `ASK_ABORTED` means the user stopped the wait, which
-  the gate treats as cancel. Subagent steps get `DELEGATED_CALLER` and fall
-  through to the `onCheckFailure` policy.
+  approval-style wait); `ASK_ABORTED` (user stopped the wait) and
+  `ASK_TIMED_OUT` (confirmation window expired) are treated as cancel, so
+  nothing loads without an explicit confirm. Subagent steps get
+  `DELEGATED_CALLER` and fall through to the `onCheckFailure` policy.
 - oMLX `GET /v1/models/status` reports a boolean `loaded` per model (an
   engine is present) and accepts `Authorization: Bearer` (main key or sub
   key) or `x-api-key`; it answers 503 before the engine pool initializes.

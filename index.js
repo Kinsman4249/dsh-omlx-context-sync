@@ -405,11 +405,14 @@ export function apply(ctx, config) {
         answer = await uq.ask(request)
       } catch (error) {
         const code = error !== null && typeof error === 'object' ? error.code : undefined
-        if (code === 'ASK_ABORTED') {
-          // The user stopped the wait (stop button or disconnect): the step
-          // must not proceed - that is the cancel path, not a failure.
-          log(ctx, 'info', `load gate: confirmation aborted for "${selectedModel}" - step rejected`)
-          await debugWrite({ ...diag, stage: 'gate-aborted', residents: decision.residents })
+        if (code === 'ASK_ABORTED' || code === 'ASK_TIMED_OUT') {
+          // The user stopped the wait (stop button, disconnect) or the
+          // confirmation window expired: the step must not proceed - nothing
+          // loads without an explicit confirm. This is the cancel path, not a
+          // failure, so it does not arm the error backoff.
+          const timedOut = code === 'ASK_TIMED_OUT'
+          log(ctx, 'info', `load gate: confirmation ${timedOut ? 'timed out' : 'aborted'} for "${selectedModel}" - step rejected`)
+          await debugWrite({ ...diag, stage: timedOut ? 'gate-timeout' : 'gate-aborted', residents: decision.residents })
           return { kind: 'reject' }
         }
         errored = true
