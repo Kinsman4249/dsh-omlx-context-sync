@@ -1,6 +1,6 @@
 # Development guide
 
-Maintainer guide. The code is the spec — read `index.js` and its header
+Maintainer guide. The code is the spec  -  read `index.js` and its header
 comments for behavior. This file only records what the code cannot tell you.
 
 ## Constraints you must not break
@@ -26,13 +26,13 @@ comments for behavior. This file only records what the code cannot tell you.
   the next request without a restart (`dsh-llm-pi-ai` adapter). `contextWindow`
   falls back to `base ?? 1_000_000` when unset (`dsh-llm-pi-ai` catalog).
 - `agent/pre-step` fires before the call is prepared and the request is logged
-  only afterwards — which is why syncing in pre-step fixes the *same* request.
+  only afterwards  -  which is why syncing in pre-step fixes the *same* request.
 - Hook delivery: `{ global: true }` bypasses context filters in Cordis event
   dispatch; without it the `llm/stream` listener could be excluded.
 
 ## Pitfalls
 
-- **Never compare against `entry.options.config`** (Loader memory) — it goes
+- **Never compare against `entry.options.config`** (Loader memory)  -  it goes
   stale after external file edits. Use `configEditor.configuration()`, which
   re-reads from disk.
 - **Derive config inside the `edit()` change callback**, never outside: the
@@ -41,7 +41,7 @@ comments for behavior. This file only records what the code cannot tell you.
 ## Workflow
 
 1. Edit files here (the profile links this directory via
-   `~/.dsh/profiles/<profile>/node_modules/@local/omlx-context-sync`).
+   `~/.dsh/profiles/<profile>/node_modules/@Kinsman4249/dsh-omlx-context-sync`).
 2. Restart DSH.
 3. Verify: `omlx-context-sync:` lines in the session log, or with
    `debug: true` the `/tmp/omlx-context-sync-debug.json` snapshot (`build`,
@@ -61,7 +61,7 @@ comments for behavior. This file only records what the code cannot tell you.
 | HTTP 409 from oMLX right after a limit change | oMLX reloads the model when `max_model_len` changes; not a plugin failure |
 
 Warning texts themselves are actionable (they name the missing row/provider or
-list available rows) — read the session log first.
+list available rows)  -  read the session log first.
 
 ## Publishing
 
@@ -71,3 +71,6 @@ Published at `https://github.com/nuoiosa/dsh-omlx-context-sync` (git spec
 commit, tag, push, `npm publish`. See `LINKS.md` for the full link index.
 After any rename/re-publish, existing installs must be reinstalled (the row
 references the package name).
+
+This fork is distributed from GitHub (see the README install directions), is
+not published to npm, and fork releases follow CHANGELOG.md.

@@ -1,6 +1,10 @@
+# dsh-omlx-context-sync bundle patch: one host row. Keeps the contextWindow
+# of configured oMLX provider models aligned with the local oMLX server
+# listing, checked right before each request. Config fields default to
+# providerId: omlx and entryId: llm-pi-ai; override them here to use other keys.
 - insert:
     - id: omlx-context-sync
-      name: '@nuoiosa/dsh-omlx-context-sync'
+      name: '@Kinsman4249/dsh-omlx-context-sync'
       config:
         providerId: omlx
         entryId: llm-pi-ai

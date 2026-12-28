@@ -1,15 +1,36 @@
 # Changelog
 
-## v1.2.0 — 2026-12-12
+All notable changes to this repository are documented in this file.
+
+The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+### Added
+
+- Added `AGENTS.md` with fork identity, pinned upstream commit and package version, verify/install commands with generic placeholders, update rules, boundaries, and the standing malware-review directive.
+- Added template scaffolding: `.github/workflows/release.yml` (bundles `.tar.gz` and `.zip` release assets), `lint-ascii.yml`, issue templates, PR template, `.gitattributes`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, and `SECURITY.md`.
+- Added the gitignored `handoff.md` session-note stub entry to `.gitignore`.
+
+### Changed
+
+- Renamed the package to `@Kinsman4249/dsh-omlx-context-sync`; updated the bundle row name in `cordis.patch.yml`, package metadata (author, repository, homepage, bugs), and the `icon` field wiring in `package.json`.
+- Rewrote README.md English-only: dropped the Russian mirror section, and added Changes in this fork, Upstream attribution, Pinning for cybersecurity, a DSH compatibility table (no personal testing yet), generic install directions, and the upstream configuration table.
+- Set the LICENSE copyright line to Ethan Antonio (Kinsman4249) and package.json author to Kinsman4249, keeping MIT and upstream attribution.
+- Reformatted the upstream release headings to Keep a Changelog form (`## [x.y.z] - date`) and normalized non-ASCII characters in the Markdown docs.
+- Upstream behavior is unchanged: normalization only, no local feature changes.
+
+## [1.2.0] - 2026-12-12
 
 - Published to npm as `@nuoiosa/dsh-omlx-context-sync` (package and bundle
   patch row renamed from `@local/omlx-context-sync`; installs that reference
   the old name must reinstall).
 - README install sections now include the npm spec next to the git spec.
 
-## v1.1.1 — 2026-12-12
+## [1.1.1] - 2026-12-12
 
-- Code-hygiene refactor: the check loop is split into three focused pieces —
+- Code-hygiene refactor: the check loop is split into three focused pieces -
   `resolveTarget` (locate the profile row and provider), `computeChanges`
   (pure diff between configured models and the server listing), and
   `applyWindowChanges` (write through `edit()`). No behavior change.
@@ -19,7 +40,7 @@
 - Skip and backoff windows are now config: `skipWindowMs` (default 2000) and
   `errorBackoffMs` (default 5000) replace the previous hard-coded values.
 
-## v1.1.0 — 2026-12-08
+## [1.1.0] - 2026-12-08
 
 - Diagnostics are now opt-in: new `debug` config field (default `false`)
   controls the per-check `/tmp/omlx-context-sync-debug.json` file.
@@ -33,7 +54,7 @@
 - Locale descriptions updated: the plugin checks at request time, it does
   not poll on an interval.
 
-## v1.0.0 — 2026-12-06
+## [1.0.0] - 2026-12-06
 
 - Initial release: request-time `contextWindow` sync for configured oMLX
   provider models, driven by `agent/pre-step` and `llm/stream` waterfall

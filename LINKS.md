@@ -23,10 +23,10 @@ Everything published around this plugin. Update on each new placement.
 
 | Catalog | Submission | Status |
 | --- | --- | --- |
-| awesome-dsh-plugin (main, 26k stars, Discover index) | https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/21429 | ✅ merged 2026-12-10 |
+| awesome-dsh-plugin (main, 26k stars, Discover index) | https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/21429 | merged 2026-12-10 |
 | beancookie/awesome-dsh-plugin (203 stars) | https://github.com/beancookie/awesome-dsh-plugin/pull/343 | open |
 | kejixiaoliang/awesome-dsh-plugins (92 stars) | https://github.com/kejixiaoliang/awesome-dsh-plugins/pull/273 | open |
 | dsh-plugin-radar (1.5k stars) | https://github.com/AdamPlatin123/dsh-plugin-radar/pull/2140 | open |
 | Alex-Yanggg/awesome-DSH-plugin (105 stars) | https://github.com/Alex-Yanggg/awesome-DSH-plugin/pull/224 | open |
-| bruc3van/awesome-dsh-plugin-pro (auto catalog) | row in `catalog/developer-tools-n-s.md` (auto-synced via topics) | ✅ listed since 2026-12-08 |
-| dshworks/awesome-dsh-plugins (39 stars, spam-filtered registry) | auto-discovered via `dsh-plugin` topic, verified against 0.2.2-rc.5 | ✅ listed since 2026-12-08 |
+| bruc3van/awesome-dsh-plugin-pro (auto catalog) | row in `catalog/developer-tools-n-s.md` (auto-synced via topics) | listed since 2026-12-08 |
+| dshworks/awesome-dsh-plugins (39 stars, spam-filtered registry) | auto-discovered via `dsh-plugin` topic, verified against 0.2.2-rc.5 | listed since 2026-12-08 |
