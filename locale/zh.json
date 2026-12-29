@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "oMLX 上下文同步",
+    "description": "让已配置的 oMLX 模型的上下文窗口与本地 oMLX 服务器报告的 max_model_len 保持一致，并在每个请求前检查（不轮询）；通过 config editor 更新 provider 配置；列表中缺失的模型保持不变。"
+  }
+}
