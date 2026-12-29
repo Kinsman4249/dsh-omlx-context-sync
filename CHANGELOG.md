@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-29
+
+### Added
+
+- Chinese locale display metadata (`locale/zh.json`).
+
 ## [1.3.0] - 2026-12-28
 
 ### Added
