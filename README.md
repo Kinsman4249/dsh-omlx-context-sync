@@ -30,6 +30,7 @@ The table below lists only versions personally tested on the fork changes; it ga
 
 | DSH version | Release/branch to use | Verification notes |
 |---|---|---|
+| 0.4.0-rc.2 (desktop profile) | `main` | Tested 2026-12-29. Plugin row active. Live `GET /v1/models` and `GET /v1/models/status` with credential ref `OMLX_API_KEY` returned HTTP 200; configured context windows match the server listing. `node --test test/*.test.mjs`: 17/17 pass. Caveat: interactive load-gate confirmation UI not exercised in this run. |
 | 0.4.0-rc.1 (desktop profile) | `main` | Tested 2026-12-28. Plugin row fiber-active. Live `GET /v1/models` and `GET /v1/models/status` with the key stored under credential ref `OMLX_API_KEY` returned HTTP 200; the running host still received 401 from both endpoints before a restart because the module loader cached the old code. `node --test test/*.test.mjs`: 17/17 pass. Caveat: the interactive confirmation UI and the post-edit Host restart were not exercised in this test. |
 
 ## Install
