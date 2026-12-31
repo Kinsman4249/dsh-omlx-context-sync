@@ -1,6 +1,6 @@
 {
   "name": "@Kinsman4249/dsh-omlx-context-sync",
-"version": "1.4.1",
+  "version": "1.4.1",
   "type": "module",
   "description": "Keeps configured oMLX model context windows aligned with the local oMLX server listing, and gates agent steps on the selected model being loaded (asks before loading a model that may evict the resident one).",
   "author": "Kinsman4249",
